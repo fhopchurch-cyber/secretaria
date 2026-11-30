@@ -944,7 +944,7 @@ function render(){
       tile("warn",atendM,"atendimentos")+
     '</div>'+
     '<nav>'+
-      tb("mes","Mês")+tb("reservas","Reservas")+tb("pedidos","Solicitações",pendT)+tb("conflitos","Conflitos",conflicts.length)+tb("pastoral","Atendimento",pasT)+tb("manut","Manutenção")+
+      tb("mes","Mês")+tb("reservas","Reservas")+tb("pedidos","Solicitações",pendT)+tb("conflitos","Conflitos",conflicts.length)+tb("pastoral","Atendimento",pasT)+tb("manut","Patrimônio")+
       '<button class="tab" data-t="admin" aria-selected="'+(tab==="admin")+'" style="margin-left:auto">⚙ Admin</button>'+
     '</nav>'+
     '<div id="body"></div>'+
@@ -1209,52 +1209,62 @@ function manutRelDados(){
   var mesesObj={};all.forEach(function(c){var m=String(c.date||"").slice(0,7);if(/^\d{4}-\d{2}$/.test(m))mesesObj[m]=1;});
   var meses=Object.keys(mesesObj).sort().reverse();
   var per=window._manutPer||"total";if(per!=="total"&&meses.indexOf(per)<0)per="total";
-  var grp=window._manutGroup==="dept"?"dept":"espaco";
+  var g=window._manutGroup;var grp=(g==="dept"||g==="solic")?g:"espaco";
   var filt=all.filter(function(c){return per==="total"||String(c.date||"").slice(0,7)===per;});
   var groups={};
-  filt.forEach(function(c){var key=grp==="dept"?(c.dept||"(sem departamento)"):(c.space||"(sem local)");(groups[key]=groups[key]||[]).push(c);});
-  Object.keys(groups).forEach(function(k){groups[k].sort(function(a,b){return String(b.carimbo).localeCompare(String(a.carimbo));});});
+  filt.forEach(function(c){
+    var key=grp==="dept"?(c.dept||"(sem departamento)"):(grp==="solic"?(c.solicitante||"(sem solicitante)"):(c.space||"(sem local)"));
+    (groups[key]=groups[key]||[]).push(c);
+  });
+  Object.keys(groups).forEach(function(k){groups[k].sort(function(a,b){return String(b.date||"").localeCompare(String(a.date||""))||String(b.carimbo).localeCompare(String(a.carimbo));});});
   var keys=Object.keys(groups).sort(function(a,b){return groups[b].length-groups[a].length||a.localeCompare(b,"pt");});
   return {per:per,grp:grp,meses:meses,groups:groups,keys:keys,total:filt.length};
 }
+function notaStars(n){n=+n||0;if(!n)return '<span style="color:var(--ink-faint)">—</span>';var s="";for(var i=1;i<=5;i++)s+=(i<=n?"★":"☆");return '<span style="color:#f5a623;white-space:nowrap;font-size:13px" title="'+n+' de 5">'+s+'</span>';}
+function manutCols(grp){
+  var cols=[{h:"Data",nw:1,f:function(c){return c.date?fmtD(c.date):"—";}}];
+  if(grp!=="espaco")cols.push({h:"Local",f:function(c){return esc(c.space||"—");}});
+  if(grp!=="dept")cols.push({h:"Depto",f:function(c){return esc(c.dept||"—");}});
+  if(grp!=="solic")cols.push({h:"Solicitante",f:function(c){return esc(c.solicitante||"—");}});
+  cols.push({h:"Nota",nw:1,f:function(c){return notaStars(c.nota);}});
+  cols.push({h:"Reservado em",nw:1,f:function(c){return '<span style="font-size:11.5px;color:var(--ink-soft)">'+esc(c.quando?fmtQuando(c.quando):"—")+'</span>';}});
+  cols.push({h:"Observação",f:function(c){return '<div>'+esc(c.texto)+'</div><div style="font-size:11px;color:var(--ink-faint);margin-top:2px">'+(c.autor?esc(c.autor)+" · ":"")+esc(fmtQuandoCurto(c.carimbo))+'</div>';}});
+  return cols;
+}
 function manutHtml(){
-  if(MANUT_REL===null){loadManutRel();return '<div class="empty">Carregando relatório de manutenção…</div>';}
+  if(MANUT_REL===null){loadManutRel();return '<div class="empty">Carregando relatório de patrimônio…</div>';}
   var d=manutRelDados();
   var selSt='font:inherit;font-size:13px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink)';
   var sel='<select id="manutPer" style="'+selSt+'"><option value="total"'+(d.per==="total"?" selected":"")+'>Total (todos os meses)</option>'+d.meses.map(function(m){return '<option value="'+m+'"'+(d.per===m?" selected":"")+'>'+mesLabel(m)+'</option>';}).join("")+'</select>';
-  var seg='<div class="seg" id="manutGroup" style="max-width:320px"><button type="button" data-g="espaco" aria-pressed="'+(d.grp==="espaco"?"true":"false")+'">Por espaço</button><button type="button" data-g="dept" aria-pressed="'+(d.grp==="dept"?"true":"false")+'">Por departamento</button></div>';
+  function gb(v,l){return '<button type="button" data-g="'+v+'" aria-pressed="'+(d.grp===v?"true":"false")+'">'+l+'</button>';}
+  var seg='<div class="seg" id="manutGroup" style="flex-wrap:wrap">'+gb("espaco","Por espaço")+gb("dept","Por departamento")+gb("solic","Por solicitante")+'</div>';
   var th='style="text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);color:var(--ink-faint);text-transform:uppercase;font-size:10.5px;letter-spacing:.04em"';
   var td='style="padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top"';
-  var secondLabel=d.grp==="dept"?"Local":"Departamento";
+  var cols=manutCols(d.grp);
   var body;
   if(!d.total){
-    body='<div class="empty" style="margin-top:12px">Nenhum comentário de manutenção'+(d.per==="total"?"":" nesse mês")+'.</div>';
+    body='<div class="empty" style="margin-top:12px">Nenhum registro de patrimônio'+(d.per==="total"?"":" nesse mês")+'.</div>';
   }else{
     body=d.keys.map(function(k){
       var rows=d.groups[k].map(function(c){
-        var seg2=d.grp==="dept"?(c.space||"—"):(c.dept||"—");
-        var resv=c.quando?fmtQuando(c.quando):"—";
-        return '<tr>'
-          +'<td '+td+' style="white-space:nowrap">'+(c.date?fmtD(c.date):"—")+'</td>'
-          +'<td '+td+'>'+esc(seg2)+'</td>'
-          +'<td '+td+'>'+esc(c.resp||"—")+'</td>'
-          +'<td '+td+' style="white-space:nowrap;font-size:11.5px;color:var(--ink-soft)">'+esc(resv)+'</td>'
-          +'<td '+td+'><div>'+esc(c.texto)+'</div><div style="font-size:11px;color:var(--ink-faint);margin-top:2px">'+(c.autor?esc(c.autor)+" · ":"")+esc(fmtQuandoCurto(c.carimbo))+'</div></td>'
-          +'</tr>';
+        return '<tr>'+cols.map(function(col){return '<td '+td+(col.nw?' style="padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top;white-space:nowrap"':'')+'>'+col.f(c)+'</td>';}).join("")+'</tr>';
       }).join("");
+      var nf=d.groups[k].filter(function(c){return +c.nota>0;}),media=nf.length?(nf.reduce(function(s,c){return s+(+c.nota);},0)/nf.length):0;
+      var mediaTag=media?(' <span style="font-size:12px;color:#f5a623;font-weight:700" title="nota média">★ '+media.toFixed(1)+'</span>'):'';
       return '<div style="margin:0 0 16px">'
-        +'<div style="display:flex;align-items:baseline;gap:8px;margin-bottom:5px"><span style="font-family:Archivo,sans-serif;font-weight:800;font-size:15px">'+esc(k)+'</span><span class="cnt">'+d.groups[k].length+'</span></div>'
+        +'<div style="display:flex;align-items:baseline;gap:8px;margin-bottom:5px"><span style="font-family:Archivo,sans-serif;font-weight:800;font-size:15px">'+esc(k)+'</span><span class="cnt">'+d.groups[k].length+'</span>'+mediaTag+'</div>'
         +'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px;min-width:560px"><thead><tr>'
-        +'<th '+th+'>Data</th><th '+th+'>'+secondLabel+'</th><th '+th+'>Responsável</th><th '+th+'>Reservado em</th><th '+th+'>Observação</th>'
+        +cols.map(function(col){return '<th '+th+'>'+col.h+'</th>';}).join("")
         +'</tr></thead><tbody>'+rows+'</tbody></table></div></div>';
     }).join("");
   }
+  var grpTxt=d.grp==="dept"?"por departamento (o escolhido na reserva)":(d.grp==="solic"?"por solicitante":"por espaço");
   return '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px">'
     +seg+'<label style="font-size:12px;font-weight:600;color:var(--ink-soft);margin-left:4px">Período</label>'+sel
     +'<button class="btn-sm" id="manutRefresh">Atualizar</button>'
-    +'<button class="btn-primary" id="manutOpen" style="margin-left:auto;padding:8px 12px">🔗 Abrir página da manutenção</button>'
+    +'<button class="btn-primary" id="manutOpen" style="margin-left:auto;padding:8px 12px">🔗 Abrir página do patrimônio</button>'
     +'<button class="btn-sm" id="manutPrint">🖨 Imprimir</button></div>'
-    +'<p class="ahint" style="margin:0 0 10px">'+d.total+' comentário(s) da manutenção · agrupado '+(d.grp==="dept"?"por departamento (o escolhido na reserva)":"por espaço")+'.</p>'
+    +'<p class="ahint" style="margin:0 0 10px">'+d.total+' registro(s) de patrimônio · agrupado '+grpTxt+'.</p>'
     +body;
 }
 function fmtQuandoCurto(c){var m=String(c||"").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);return m?(m[3]+"/"+m[2]+" "+m[4]+":"+m[5]):String(c||"");}
@@ -1267,17 +1277,23 @@ function wireManut(b){
 }
 function printManut(){
   var d=manutRelDados();
-  var titulo="Manutenção — "+(d.grp==="dept"?"por departamento":"por espaço")+" · "+(d.per==="total"?"Total (todos os meses)":mesLabel(d.per));
-  var secondLabel=d.grp==="dept"?"Local":"Departamento";
+  var grpTxt=d.grp==="dept"?"por departamento":(d.grp==="solic"?"por solicitante":"por espaço");
+  var titulo="Patrimônio — "+grpTxt+" · "+(d.per==="total"?"Total (todos os meses)":mesLabel(d.per));
+  function pstar(n){n=+n||0;if(!n)return"—";var s="";for(var i=1;i<=5;i++)s+=(i<=n?"★":"☆");return s;}
+  var cols=[{h:"Data",f:function(c){return c.date?fmtD(c.date):"—";}}];
+  if(d.grp!=="espaco")cols.push({h:"Local",f:function(c){return esc(c.space||"—");}});
+  if(d.grp!=="dept")cols.push({h:"Depto",f:function(c){return esc(c.dept||"—");}});
+  if(d.grp!=="solic")cols.push({h:"Solicitante",f:function(c){return esc(c.solicitante||"—");}});
+  cols.push({h:"Nota",f:function(c){return pstar(c.nota);}});
+  cols.push({h:"Reservado em",f:function(c){return c.quando?esc(fmtQuando(c.quando)):"—";}});
+  cols.push({h:"Observação",f:function(c){return esc(c.texto)+(c.autor?'<br><i>'+esc(c.autor)+'</i>':"");}});
   var sec=d.keys.map(function(k){
-    var rows=d.groups[k].map(function(c){
-      var seg2=d.grp==="dept"?(c.space||"—"):(c.dept||"—");
-      return '<tr><td>'+(c.date?fmtD(c.date):"—")+'</td><td>'+esc(seg2)+'</td><td>'+esc(c.resp||"—")+'</td><td>'+(c.quando?esc(fmtQuando(c.quando)):"—")+'</td><td>'+esc(c.texto)+(c.autor?'<br><i>'+esc(c.autor)+'</i>':"")+'</td></tr>';
-    }).join("");
-    return '<h2 style="font-size:14px;margin:20px 0 6px">'+esc(k)+' ('+d.groups[k].length+')</h2><table><thead><tr><th>Data</th><th>'+secondLabel+'</th><th>Responsável</th><th>Reservado em</th><th>Observação</th></tr></thead><tbody>'+rows+'</tbody></table>';
-  }).join("")||'<p>Nenhum comentário no período.</p>';
+    var nf=d.groups[k].filter(function(c){return +c.nota>0;}),media=nf.length?(nf.reduce(function(s,c){return s+(+c.nota);},0)/nf.length):0;
+    var rows=d.groups[k].map(function(c){return '<tr>'+cols.map(function(col){return '<td>'+col.f(c)+'</td>';}).join("")+'</tr>';}).join("");
+    return '<h2 style="font-size:14px;margin:20px 0 6px">'+esc(k)+' ('+d.groups[k].length+')'+(media?' — média ★ '+media.toFixed(1):"")+'</h2><table><thead><tr>'+cols.map(function(col){return '<th>'+col.h+'</th>';}).join("")+'</tr></thead><tbody>'+rows+'</tbody></table>';
+  }).join("")||'<p>Nenhum registro no período.</p>';
   var w=window.open("","_blank");if(!w){toast("Permita pop-ups para imprimir",true);return;}
-  w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+esc(titulo)+'</title><style>body{font-family:Arial,Helvetica,sans-serif;margin:28px;color:#111}h1{font-size:18px;margin:0 0 4px}.sub{color:#666;font-size:12px;margin:0 0 10px}table{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:8px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #ddd;vertical-align:top}th{background:#f2f2f2;text-transform:uppercase;font-size:10px}</style></head><body><h1>FHOP · Relatório de manutenção</h1><div class="sub">'+esc(titulo)+'</div>'+sec+'<scr'+'ipt>window.onload=function(){window.print();}<\/scr'+'ipt></body></html>');
+  w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+esc(titulo)+'</title><style>body{font-family:Arial,Helvetica,sans-serif;margin:28px;color:#111}h1{font-size:18px;margin:0 0 4px}.sub{color:#666;font-size:12px;margin:0 0 10px}table{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:8px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #ddd;vertical-align:top}th{background:#f2f2f2;text-transform:uppercase;font-size:10px}</style></head><body><h1>FHOP · Relatório de patrimônio</h1><div class="sub">'+esc(titulo)+'</div>'+sec+'<scr'+'ipt>window.onload=function(){window.print();}<\/scr'+'ipt></body></html>');
   w.document.close();
 }
 function pastoralHtml(){
@@ -1366,8 +1382,8 @@ function adminHtml(){
     '<div class="field"><label>Senha</label><div style="display:flex;gap:8px;align-items:center"><input id="cfgPass" data-cfg="painelPass" type="password" value="'+esc(A.painelPass||"")+'" style="flex:1"><button type="button" class="btn-sm" id="cfgPassShow">👁 Mostrar</button></div></div>'+
     '<div class="field"><label>E-mail de recuperação (recebe o lembrete no "esqueci a senha")</label><input data-cfg="recoveryEmail" value="'+esc(A.recoveryEmail||"")+'" placeholder="fhopchurch@fhop.com"></div>'+
     '</div>';
-  h+='<div class="adminsec"><h3>Página da manutenção</h3><p class="ahint">A equipe de manutenção acessa as reservas por um link próprio, protegido por este <b>PIN</b> (separado da senha do painel). Altere aqui quando quiser.</p>'+
-    '<div class="field"><label>PIN da manutenção</label><div style="display:flex;gap:8px;align-items:center"><input id="cfgManutPin" data-cfg="manutPin" type="text" value="'+esc(A.manutPin||"")+'" placeholder="ex.: 4071" style="flex:1"><button type="button" class="btn-sm" id="manutOpen2">🔗 Abrir página</button></div></div>'+
+  h+='<div class="adminsec"><h3>Página do patrimônio</h3><p class="ahint">A equipe de patrimônio acessa as reservas por um link próprio, protegido por este <b>PIN</b> (separado da senha do painel). Altere aqui quando quiser.</p>'+
+    '<div class="field"><label>PIN do patrimônio</label><div style="display:flex;gap:8px;align-items:center"><input id="cfgManutPin" data-cfg="manutPin" type="text" value="'+esc(A.manutPin||"")+'" placeholder="ex.: 4071" style="flex:1"><button type="button" class="btn-sm" id="manutOpen2">🔗 Abrir página</button></div></div>'+
     '</div>';
   var P=A.pagina||{titulo:"",lead:"",rodape:"",insumos:[]},Pins=(P.insumos instanceof Array)?P.insumos:[];
   var taSt='width:100%;box-sizing:border-box;font:inherit;font-size:13px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink);resize:vertical';

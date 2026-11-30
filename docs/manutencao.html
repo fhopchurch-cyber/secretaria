@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
-<title>Manutenção · FHOP</title>
+<title>Patrimônio · FHOP</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='black'/><text x='50' y='55' text-anchor='middle' dominant-baseline='central' font-family='Arial,Helvetica,sans-serif' font-weight='bold' font-size='40' fill='white'>fhop</text></svg>">
 <script src="config.js"></script>
 <script>
@@ -146,6 +146,12 @@ var google={script:{}};
   .cm-btn.del{color:#c62828}
   .cm-btn.del:hover{border-color:#c62828;background:#fdeaea}
   .cm-edit{width:100%;font:inherit;font-size:13.5px;padding:8px 10px;border:1px solid var(--accent);border-radius:9px;background:var(--surface);color:var(--ink);resize:vertical;min-height:52px}
+  .stars{display:inline-flex;gap:1px;align-items:center}
+  .stars .star{cursor:pointer;font-size:20px;line-height:1;color:var(--line-strong);background:none;border:0;padding:0 1px}
+  .stars .star.on{color:#f5a623}
+  .stars.ro .star{cursor:default;font-size:14px}
+  .addc-rate{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-soft);font-weight:600;margin-top:2px}
+  .cm-nota{display:inline-flex;align-items:center;gap:4px;margin-bottom:2px}
   .addc{margin-top:9px;display:flex;flex-direction:column;gap:7px}
   .addc textarea{width:100%;font:inherit;font-size:13.5px;padding:9px 11px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface-2);color:var(--ink);resize:vertical;min-height:56px}
   .addc .row{display:flex;gap:8px;align-items:center}
@@ -168,8 +174,8 @@ var google={script:{}};
 <!-- portão de PIN -->
 <div id="gate" class="gate">
   <div class="logo">f</div>
-  <h2>Manutenção</h2>
-  <p>Digite o PIN da equipe de manutenção para ver as reservas.</p>
+  <h2>Patrimônio</h2>
+  <p>Digite o PIN da equipe de patrimônio para ver as reservas.</p>
   <input id="pinInput" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" aria-label="PIN">
   <button id="pinBtn" type="button">Entrar</button>
   <div class="err" id="pinErr"></div>
@@ -180,7 +186,7 @@ var google={script:{}};
   <header class="top">
     <div class="brand">
       <div class="logo">f</div>
-      <div><h1>Reservas · Manutenção</h1><p>Data, horário, local e responsável — com comentário interno.</p></div>
+      <div><h1>Reservas · Patrimônio</h1><p>Data, horário, local e responsável — com comentário e avaliação.</p></div>
     </div>
     <div class="who">
       <span>Seu nome:</span>
@@ -388,13 +394,15 @@ function renderDaySheet(isoD){
   // liga editar/excluir de cada comentário
   b.querySelectorAll("[data-cedit]").forEach(function(btn){btn.onclick=function(){startEditCom(isoD,btn.getAttribute("data-cedit"));};});
   b.querySelectorAll("[data-cdel]").forEach(function(btn){btn.onclick=function(){delCom(isoD,btn.getAttribute("data-cdel"));};});
+  wireStars(b);
   // liga cada caixa de comentário
   evs.forEach(function(ev,ix){
     var box=b.querySelector('[data-ix="'+ix+'"]'); if(!box)return;
-    var ta=box.querySelector("textarea"), btn=box.querySelector("button"), fb=box.querySelector(".fb");
+    var ta=box.querySelector("textarea"), btn=box.querySelector(".row button"), fb=box.querySelector(".fb");
     btn.addEventListener("click",function(){
       var texto=(ta.value||"").trim();
       if(!texto){fb.textContent="Escreva algo antes de enviar.";fb.className="fb bad";ta.focus();return;}
+      var nota=getNota(box.querySelector(".addc-rate"));
       btn.disabled=true; fb.textContent="Enviando…"; fb.className="fb";
       var autor=(document.getElementById("autor").value||"").trim();
       google.script.run
@@ -403,14 +411,14 @@ function renderDaySheet(isoD){
           var lista=(res&&res.coment&&res.coment.length)?res.coment:null;
           // atualiza o evento em memória: usa a lista do servidor; se vier vazia, acrescenta local
           for(var i=0;i<EVENTS.length;i++){ if(EVENTS[i].id===ev.id && EVENTS[i].date===ev.date){
-            EVENTS[i].coment = lista ? lista : (EVENTS[i].coment||[]).concat([{autor:autor,texto:texto,carimbo:nowCarimbo()}]);
+            EVENTS[i].coment = lista ? lista : (EVENTS[i].coment||[]).concat([{autor:autor,texto:texto,carimbo:nowCarimbo(),nota:nota}]);
             break;
           } }
           fb.textContent="Comentário registrado ✓"; fb.className="fb ok";
           renderDaySheet(isoD); render();
         })
         .withFailureHandler(function(e){ btn.disabled=false; fb.textContent=(e&&e.message)||"Falhou. Tente de novo."; fb.className="fb bad"; })
-        .comentarManut(PIN, ev.id, ev.date, ev.space||"", autor, texto, ev.dept||"");
+        .comentarManut(PIN, ev.id, ev.date, ev.space||"", autor, texto, ev.dept||"", nota, ev.solicitante||"");
     });
   });
 }
@@ -434,25 +442,28 @@ function delCom(isoD,cid){
 function startEditCom(isoD,cid){
   if(!cid)return;
   var el=document.querySelector('.com[data-cid="'+cid+'"]');if(!el)return;
-  var evObj=findEvtByComId(cid),cur="";
-  if(evObj)(evObj.coment||[]).forEach(function(c){if(c.id===cid)cur=c.texto;});
-  el.innerHTML='<textarea class="cm-edit"></textarea><div class="cm-m"><span class="fb"></span><span class="cm-ctrl"><button type="button" class="cm-btn save">Salvar</button><button type="button" class="cm-btn" data-cancel="1">Cancelar</button></span></div>';
+  var evObj=findEvtByComId(cid),cur="",curNota=0;
+  if(evObj)(evObj.coment||[]).forEach(function(c){if(c.id===cid){cur=c.texto;curNota=c.nota||0;}});
+  el.innerHTML='<textarea class="cm-edit"></textarea><div class="addc-rate" style="margin:6px 0">Avaliação: '+starsInput(curNota)+'</div><div class="cm-m"><span class="fb"></span><span class="cm-ctrl"><button type="button" class="cm-btn save">Salvar</button><button type="button" class="cm-btn" data-cancel="1">Cancelar</button></span></div>';
   var ta=el.querySelector("textarea");ta.value=cur;ta.focus();
+  wireStars(el);
   el.querySelector("[data-cancel]").onclick=function(){renderDaySheet(isoD);};
   el.querySelector(".save").onclick=function(){
     var nv=(ta.value||"").trim();var fb=el.querySelector(".fb");
     if(!nv){fb.textContent="Escreva algo.";return;}
+    var nota=getNota(el);
     var btn=this;btn.disabled=true;fb.textContent="Salvando…";
     google.script.run
       .withSuccessHandler(function(res){applyComList(evObj,(res&&res.coment)||[]);renderDaySheet(isoD);render();})
       .withFailureHandler(function(e){btn.disabled=false;fb.textContent=(e&&e.message)||"Falhou. Tente de novo.";})
-      .editarComentarioManut(PIN,cid,nv);
+      .editarComentarioManut(PIN,cid,nv,nota);
   };
 }
 function rsvHtml(ev,ix){
   var coms=(ev.coment||[]).map(function(c){
     var ctrl=c.id?('<span class="cm-ctrl"><button type="button" class="cm-btn" data-cedit="'+esc(c.id)+'">editar</button><button type="button" class="cm-btn del" data-cdel="'+esc(c.id)+'">excluir</button></span>'):'';
-    return '<div class="com" data-cid="'+esc(c.id||"")+'"><div class="cm-t">'+esc(c.texto)+'</div><div class="cm-m">'
+    var nota=c.nota?('<div class="cm-nota">'+starsStatic(c.nota)+'</div>'):'';
+    return '<div class="com" data-cid="'+esc(c.id||"")+'">'+nota+'<div class="cm-t">'+esc(c.texto)+'</div><div class="cm-m">'
       +'<span>'+(c.autor?'<b>'+esc(c.autor)+'</b> · ':'')+esc(fmtCarimbo(c.carimbo))+'</span>'+ctrl+'</div></div>';
   }).join("");
   var dept=ev.dept?('<span class="dep">'+esc(ev.dept)+'</span>'):'';
@@ -466,6 +477,7 @@ function rsvHtml(ev,ix){
     +(coms?'<div class="coms">'+coms+'</div>':'')
     +'<div class="addc">'
     +'<textarea placeholder="Comentário interno (ex.: ar-condicionado pingando, cadeiras fora do lugar, tudo ok)…"></textarea>'
+    +'<div class="addc-rate">Avaliação: '+starsInput(0)+'</div>'
     +'<div class="row"><button type="button">Registrar</button><span class="fb"></span></div>'
     +'</div></div>';
 }
@@ -483,6 +495,30 @@ function fmtQuandoLongo(c){ // qualquer formato -> "DD/MM/AAAA | HHhMMm"
   return s;
 }
 function nowCarimbo(){var d=new Date();function z(n){return(n<10?"0":"")+n;}return d.getFullYear()+"-"+z(d.getMonth()+1)+"-"+z(d.getDate())+" "+z(d.getHours())+":"+z(d.getMinutes());}
+/* ===== estrelas (nota 1 a 5) ===== */
+function starsInput(nota){
+  nota=+nota||0;var h='<span class="stars" data-input="1" data-nota="'+nota+'">';
+  for(var i=1;i<=5;i++){h+='<button type="button" class="star'+(i<=nota?' on':'')+'" data-star="'+i+'" aria-label="'+i+' estrela(s)">'+(i<=nota?'★':'☆')+'</button>';}
+  return h+'</span>';
+}
+function starsStatic(nota){
+  nota=+nota||0;if(!nota)return'';var h='<span class="stars ro" title="'+nota+' de 5">';
+  for(var i=1;i<=5;i++){h+='<span class="star'+(i<=nota?' on':'')+'">'+(i<=nota?'★':'☆')+'</span>';}
+  return h+'</span>';
+}
+function wireStars(root){
+  root.querySelectorAll('.stars[data-input]').forEach(function(w){
+    w.querySelectorAll('.star').forEach(function(st){
+      st.onclick=function(){
+        var v=+st.getAttribute('data-star'),cur=+w.getAttribute('data-nota');
+        v=(v===cur)?0:v; // clicar de novo na mesma estrela zera a nota
+        w.setAttribute('data-nota',v);
+        w.querySelectorAll('.star').forEach(function(s){var on=(+s.getAttribute('data-star'))<=v;s.classList.toggle('on',on);s.textContent=on?'★':'☆';});
+      };
+    });
+  });
+}
+function getNota(scopeEl){var w=scopeEl.querySelector('.stars[data-input]');return w?(+w.getAttribute('data-nota')||0):0;}
 
 document.getElementById("daySheetClose").onclick=closeDay;
 document.getElementById("dayOv").addEventListener("click",function(e){if(e.target===this)closeDay();});
@@ -541,7 +577,7 @@ document.getElementById("sair").onclick=function(){
   document.getElementById("pinInput").value=""; document.getElementById("pinInput").focus();
 };
 
-document.getElementById("foot").innerHTML='Esta página é só para a equipe de manutenção. Clique num dia (ou numa reserva) para ver os responsáveis e deixar um comentário interno — ele fica registrado e aparece para a secretaria.';
+document.getElementById("foot").innerHTML='Esta página é só para a equipe de patrimônio. Clique num dia (ou numa reserva) para ver os responsáveis, deixar um comentário interno e dar uma nota de 1 a 5 — tudo fica registrado e aparece para a secretaria.';
 
 /* auto-login se já tem PIN na sessão */
 (function(){

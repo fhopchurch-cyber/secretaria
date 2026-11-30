@@ -960,7 +960,7 @@ function fmtCarimbo_(v){
 /* ===== Manutenção: visão operacional (com responsável) + comentários internos =====
  * Acesso por PIN próprio, separado do login do painel. Para trocar o PIN:
  * Apps Script → Configurações do projeto → Propriedades do script → MANUT_PIN. */
-var MANUT_COLS = ['eventId','date','space','autor','texto','carimbo','dept','id'];
+var MANUT_COLS = ['eventId','date','space','autor','texto','carimbo','dept','id','nota','solicitante'];
 function getManut_(){ return getSheet_(getCentralSS_(), 'manutencao', MANUT_COLS); }
 /** Mapa eventId -> solicitação de origem (p/ saber quando foi reservado e o departamento). */
 function _reqPorEvento_(){
@@ -988,7 +988,7 @@ function readManut_(){
   var sh = getManut_(), v = sh.getDataRange().getValues(), map = {};
   for(var i=1;i<v.length;i++){ var r = v[i]; if(!r[0] && !r[1]) continue;
     var k = String(r[0]) + '|' + manutDia_(r[1]);
-    (map[k] = map[k] || []).push({ id:str(r[7]), autor:str(r[3]), texto:str(r[4]), carimbo:fmtCarimbo_(r[5]) });
+    (map[k] = map[k] || []).push({ id:str(r[7]), autor:str(r[3]), texto:str(r[4]), carimbo:fmtCarimbo_(r[5]), nota:(r[8]?+r[8]:0) });
   }
   return map;
 }
@@ -1016,6 +1016,7 @@ function getAgendaManut(pin, ano, mes){
         spaces: _all,
         quando: _r ? str(_r.quando) : '',   // quando a pessoa fez a solicitação
         dept: _r ? str(_r.dept) : '',        // departamento escolhido na reserva
+        solicitante: _r ? str(_r.solicitante) : '',  // quem fez a reserva
         coment: com[id + '|' + d] || []
       });
     }
@@ -1023,16 +1024,19 @@ function getAgendaManut(pin, ano, mes){
   return out;
 }
 /** Registra um comentário interno da manutenção numa reserva (histórico carimbado). */
-function comentarManut(pin, eventId, date, space, autor, texto, dept){
+function comentarManut(pin, eventId, date, space, autor, texto, dept, nota, solicitante){
   if(!validManutPin_(pin)) throw new Error('PIN inválido.');
   texto = str(texto); if(!texto) throw new Error('Escreva um comentário.');
   eventId = str(eventId); date = str(date);
   if(!eventId && !date) throw new Error('Reserva inválida.');
   var carimbo = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm');
   var id = Utilities.getUuid();
-  getManut_().appendRow([eventId, date, str(space), str(autor), texto, carimbo, str(dept), id]);
+  var n = _notaValida_(nota);
+  getManut_().appendRow([eventId, date, str(space), str(autor), texto, carimbo, str(dept), id, n, str(solicitante)]);
   return { ok:true, coment: (readManut_())[eventId + '|' + date] || [] };
 }
+/** Nota de 1 a 5 (0/'' = sem nota). */
+function _notaValida_(n){ n = parseInt(n,10); return (n>=1 && n<=5) ? n : ''; }
 /** Acha a linha (1-based) de um comentário pelo id. */
 function _findManutRow_(id){
   id = str(id); if(!id) return null;
@@ -1040,12 +1044,13 @@ function _findManutRow_(id){
   for(var i=1;i<v.length;i++){ if(String(v[i][7]) === id) return { sh:sh, row:i+1, vals:v[i] }; }
   return null;
 }
-/** Edita o texto de um comentário da manutenção. */
-function editarComentarioManut(pin, id, texto){
+/** Edita o texto (e a nota) de um comentário da manutenção. */
+function editarComentarioManut(pin, id, texto, nota){
   if(!validManutPin_(pin)) throw new Error('PIN inválido.');
   texto = str(texto); if(!texto) throw new Error('Escreva um comentário.');
   var f = _findManutRow_(id); if(!f) throw new Error('Comentário não encontrado.');
-  f.sh.getRange(f.row, 5).setValue(texto); // coluna E = texto
+  f.sh.getRange(f.row, 5).setValue(texto);                 // coluna E = texto
+  if(nota !== undefined) f.sh.getRange(f.row, 9).setValue(_notaValida_(nota)); // coluna I = nota
   var eventId = String(f.vals[0]), date = manutDia_(f.vals[1]);
   return { ok:true, coment: (readManut_())[eventId + '|' + date] || [] };
 }
@@ -1074,7 +1079,9 @@ function getRelatorioManut(){
       carimbo: fmtCarimbo_(r[5]),
       dept: str(r[6]) || (_r ? str(_r.dept) : ''),   // guardado no comentário; senão, da solicitação
       resp: _r ? str(_r.title) : '',
-      quando: _r ? str(_r.quando) : ''
+      quando: _r ? str(_r.quando) : '',
+      nota: (r[8]?+r[8]:0),
+      solicitante: str(r[9]) || (_r ? str(_r.solicitante) : '')
     });
   }
   out.sort(function(a,b){ return String(b.carimbo).localeCompare(String(a.carimbo)); });
